@@ -1,5 +1,6 @@
 import html
 import json
+import os
 import re
 import sys
 import urllib.parse
@@ -16,6 +17,8 @@ INNER_TEMPLATE = re.compile(r'\{\{([^{}]*)\}\}')
 EXTERNAL_LINK = re.compile(r'\[(?:https?:)?//[^\s\]]+(?:\s+([^\]]*))?\]')
 HEADING = re.compile(r'^(=+)\s*(.*?)\s*\1\s*$')
 PAGE_MARKER = re.compile(r'^~?\s*page\s*\d+\.?\s*~?$', re.I)
+INFOBOX_ITEM = re.compile(r'\{\{\s*Infobox Item\b(.*?)\n\}\}', re.S | re.I)
+ID_FIELD = re.compile(r'^\|\s*id\d*\s*=\s*(.+)$', re.M)
 WIKI_NOTE_HEADING = re.compile(r'^(using|after|when|upon|on completing|inspecting|reading|searching|attempting|first|subsequent)\b', re.I)
 
 
@@ -133,14 +136,27 @@ def pages_of(text):
     return pages
 
 
+def item_ids(wikitext):
+    ids = []
+    for infobox in INFOBOX_ITEM.findall(wikitext or ''):
+        for value in ID_FIELD.findall(infobox):
+            for part in value.split(','):
+                part = part.strip()
+                if part.isdigit() and int(part) not in ids:
+                    ids.append(int(part))
+    return ids
+
+
 def is_readable(entry):
     return bool(READABLE_CATEGORIES & set(entry['categories'])) and not DIALOGUE_TEMPLATE.search(entry['text'])
 
 
 def main():
-    source, output = sys.argv[1], sys.argv[2]
-    with open(source, encoding='utf-8') as file:
+    directory, output = sys.argv[1], sys.argv[2]
+    with open(os.path.join(directory, 'transcripts.json'), encoding='utf-8') as file:
         transcripts = json.load(file)
+    with open(os.path.join(directory, 'items.json'), encoding='utf-8') as file:
+        item_pages = json.load(file)
 
     books = []
     for name, entry in sorted(transcripts.items()):
@@ -149,11 +165,16 @@ def main():
         pages = pages_of(clean(entry['text']))
         if sum(len(page) for page in pages) < MINIMUM_CHARACTERS:
             continue
-        books.append({
-            'title': name.split(':', 1)[1],
+        title = name.split(':', 1)[1]
+        book = {
+            'title': title,
             'url': WIKI_PAGE + urllib.parse.quote(name.replace(' ', '_'), safe=':/()\',!'),
             'pages': pages,
-        })
+        }
+        ids = item_ids(item_pages.get(title))
+        if ids:
+            book['items'] = ids
+        books.append(book)
 
     header = {
         'version': 1,

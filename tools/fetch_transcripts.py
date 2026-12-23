@@ -62,18 +62,59 @@ def fetch_pages(titles):
     return pages
 
 
+def fetch_item_pages(names):
+    pages = {}
+    for start in range(0, len(names), BATCH_SIZE):
+        batch = names[start:start + BATCH_SIZE]
+        parameters = {
+            'action': 'query',
+            'prop': 'revisions',
+            'rvprop': 'content',
+            'rvslots': 'main',
+            'redirects': '1',
+            'titles': '|'.join(batch),
+        }
+        moved = {}
+        content = {}
+        while True:
+            result = call(parameters)
+            for change in result['query'].get('normalized', []) + result['query'].get('redirects', []):
+                moved[change['from']] = change['to']
+            for page in result['query']['pages']:
+                for revision in page.get('revisions', []):
+                    content[page['title']] = revision['slots']['main']['content']
+            if 'continue' not in result:
+                break
+            parameters = {**parameters, **result['continue']}
+        for name in batch:
+            title = name
+            while title in moved:
+                title = moved[title]
+            if title in content:
+                pages[name] = content[title]
+        print(f'items {min(start + BATCH_SIZE, len(names))}/{len(names)}', file=sys.stderr)
+    return pages
+
+
+def write(path, data):
+    with open(path, 'w', encoding='utf-8') as file:
+        json.dump(data, file, ensure_ascii=False, indent=1, sort_keys=True)
+
+
 def main():
-    output = sys.argv[1]
+    directory = sys.argv[1]
     titles = []
     for category in CATEGORIES:
         for title in category_titles(category):
             if title.startswith('Transcript:') and title not in titles:
                 titles.append(title)
     pages = fetch_pages(titles)
-    os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
-    with open(output, 'w', encoding='utf-8') as file:
-        json.dump(pages, file, ensure_ascii=False, indent=1, sort_keys=True)
-    print(f'{len(pages)} transcripts written to {output}', file=sys.stderr)
+    item_names = [title.split(':', 1)[1] for title, page in pages.items() if 'Item transcript' in page['categories']]
+    items = fetch_item_pages(item_names)
+    os.makedirs(directory, exist_ok=True)
+    write(os.path.join(directory, 'transcripts.json'), pages)
+    write(os.path.join(directory, 'items.json'), items)
+    print(f'{len(pages)} transcripts and {len(items)} item pages written to {directory}', file=sys.stderr)
 
 
 if __name__ == '__main__':

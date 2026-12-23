@@ -17,9 +17,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Download transcripts from the OSRS Wiki
-        run: python tools/fetch_transcripts.py raw/transcripts.json
+        run: python tools/fetch_transcripts.py raw
       - name: Build books.json
-        run: python tools/build_catalog.py raw/transcripts.json books.json
+        run: python tools/build_catalog.py raw books.json
       - name: Commit changes
         run: |
           if git diff --quiet -- books.json; then
