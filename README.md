@@ -4,7 +4,7 @@ The text of every Old School RuneScape book, letter, note, sign and plaque that 
 
 ## Where the text comes from
 
-The [Old School RuneScape Wiki](https://oldschool.runescape.wiki) transcripts in the categories Item transcript and Scenery transcript. Transcripts of dialogue are left out. Each book in `books.json` links to the wiki page it came from in `url`.
+The [Old School RuneScape Wiki](https://oldschool.runescape.wiki) transcripts in the categories Item transcript and Scenery transcript. Transcripts of dialogue are left out, except the few that also hold a readable text, listed in `tools/build_catalog.py`. Each book in `books.json` links to the wiki page it came from in `url`.
 
 The texts are written by Jagex and transcribed by the wiki's editors. Old School RuneScape and RuneScape are trademarks of Jagex Ltd.
 
@@ -13,8 +13,10 @@ The texts are written by Jagex and transcribed by the wiki's editors. Old School
 `books.json` holds one book per line:
 
 ```json
-{"title": "Goblin symbol book", "url": "https://oldschool.runescape.wiki/w/Transcript:Goblin_symbol_book", "pages": ["A History of the Goblin Race\n\nGoblin tradition holds…", "…"]}
+{"title": "Goblin symbol book", "kind": "BOOK", "url": "https://oldschool.runescape.wiki/w/Transcript:Goblin_symbol_book", "pages": ["A History of the Goblin Race\n\nGoblin tradition holds…", "…"]}
 ```
+
+`kind` is one of BOOK, JOURNAL, LETTER, NOTE, SCROLL, RECIPE, POEM, DOCUMENT, TABLET or SIGN (signs, plaques, statues and displays), worked out from the title and the item's description on the wiki.
 
 The wiki does not record where the game's pages break, so a page is a group of paragraphs of up to about 600 characters, or a section where the transcript marks one.
 

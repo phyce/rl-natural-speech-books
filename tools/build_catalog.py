@@ -19,6 +19,40 @@ HEADING = re.compile(r'^(=+)\s*(.*?)\s*\1\s*$')
 PAGE_MARKER = re.compile(r'^~?\s*page\s*\d+\.?\s*~?$', re.I)
 INFOBOX_ITEM = re.compile(r'\{\{\s*Infobox Item\b(.*?)\n\}\}', re.S | re.I)
 ID_FIELD = re.compile(r'^\|\s*id\d*\s*=\s*(.+)$', re.M)
+DIALOGUE_LINE = re.compile(r"^\s*[*:#]+\s*'''")
+TITLE_SUFFIX = re.compile(r'\s*\((?!book\)|poem\))[^)]*\)$')
+TEXTS_WITH_DIALOGUE = {
+    'All Potions Are Gazpacho Vol. 2: The Cabbage Years',
+    "Bethan's poetry scroll",
+    'Chimney Sweeping on a Budget',
+    'Commorb v2',
+    "Gregory's poetry scroll",
+    'Jumbled script',
+    'Lost bag',
+    'Moonclan manual',
+    "Quinton's poetry scroll",
+    'Recipe for easter buns',
+    'Royal Accord of Twill',
+    'Skeleton (A Porcine of Interest)',
+    'Strange book',
+    "Tabbitha's poetry scroll",
+    'Tarnished locket',
+    'Tomb (Dragon Slayer II)',
+    'Wish-list',
+}
+KIND_BY_TITLE = {'Lost bag': 'NOTE', 'Signed portrait': 'NOTE', 'Tarnished locket': 'NOTE'}
+KINDS = [
+    ('RECIPE', r'recipes?|cocktails?|brewin'),
+    ('POEM', r'poems?|poetry|ballad|anthem|songs?|hymn'),
+    ('BOOK', r'books?|notebooks?|tomes?|manual|guide|primer'),
+    ('JOURNAL', r'journals?|diary|diaries|logs?|logbook|memoirs|my life'),
+    ('LETTER', r'letters?|messages?|invitations?|communiqué'),
+    ('DOCUMENT', r'reports?|contracts?|certificates?|census|newspapers?|schematics?|blueprints?|plans|orders?|directions|'
+                 r'deed|declaration|dossier|folder|flyer|accord|agreement|instructions|speech|script'),
+    ('SCROLL', r'scrolls?|parchments?'),
+    ('TABLET', r'tablets?'),
+    ('NOTE', r'notes?|scribbles?|writings?|translations?|iou|lists?|chores|rota|pages?|papers?|paragraph'),
+]
 WIKI_NOTE_HEADING = re.compile(r'^(using|after|when|upon|on completing|inspecting|reading|searching|attempting|first|subsequent)\b', re.I)
 
 
@@ -147,8 +181,41 @@ def item_ids(wikitext):
     return ids
 
 
-def is_readable(entry):
-    return bool(READABLE_CATEGORIES & set(entry['categories'])) and not DIALOGUE_TEMPLATE.search(entry['text'])
+def is_readable(title, entry):
+    if not READABLE_CATEGORIES & set(entry['categories']):
+        return False
+    return title in TEXTS_WITH_DIALOGUE or not DIALOGUE_TEMPLATE.search(entry['text'])
+
+
+def without_dialogue(text):
+    lines = text.split('\n')
+    return '\n'.join(line for line in lines if not DIALOGUE_TEMPLATE.search(line) and not DIALOGUE_LINE.match(line))
+
+
+def kind_in(text):
+    for kind, words in KINDS:
+        if re.search(r'\b(?:' + words + r')\b', text, re.I):
+            return kind
+    return None
+
+
+def item_description(wikitext):
+    text = replace_until_stable(INNER_LINK, link_text, wikitext or '')
+    text = replace_until_stable(INNER_TEMPLATE, lambda match: '', text)
+    for line in text.split('\n'):
+        match = re.match(r"^.*?'''.+?'''\s+(?:is|are|was|were)\s+([^.,]{0,80})", line)
+        if match:
+            return match.group(1)
+    return ''
+
+
+def kind_of(title, entry, item_page):
+    kind = KIND_BY_TITLE.get(title) or kind_in(TITLE_SUFFIX.sub('', title))
+    if kind:
+        return kind
+    if 'Item transcript' not in entry['categories']:
+        return 'SIGN'
+    return kind_in(item_description(item_page)) or 'BOOK'
 
 
 def main():
@@ -160,14 +227,16 @@ def main():
 
     books = []
     for name, entry in sorted(transcripts.items()):
-        if not is_readable(entry):
+        title = name.split(':', 1)[1]
+        if not is_readable(title, entry):
             continue
-        pages = pages_of(clean(entry['text']))
+        text = without_dialogue(entry['text']) if title in TEXTS_WITH_DIALOGUE else entry['text']
+        pages = pages_of(clean(text))
         if sum(len(page) for page in pages) < MINIMUM_CHARACTERS:
             continue
-        title = name.split(':', 1)[1]
         book = {
             'title': title,
+            'kind': kind_of(title, entry, item_pages.get(title)),
             'url': WIKI_PAGE + urllib.parse.quote(name.replace(' ', '_'), safe=':/()\',!'),
             'pages': pages,
         }
