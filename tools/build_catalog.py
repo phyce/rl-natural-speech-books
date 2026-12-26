@@ -19,6 +19,7 @@ HEADING = re.compile(r'^(=+)\s*(.*?)\s*\1\s*$')
 PAGE_MARKER = re.compile(r'^~?\s*page\s*\d+\.?\s*~?$', re.I)
 INFOBOX_ITEM = re.compile(r'\{\{\s*Infobox Item\b(.*?)\n\}\}', re.S | re.I)
 ID_FIELD = re.compile(r'^\|\s*id\d*\s*=\s*(.+)$', re.M)
+VERSION_FIELD = re.compile(r'^\|\s*version\d+\s*=\s*(.+?)\s*$', re.M)
 DIALOGUE_LINE = re.compile(r"^\s*[*:#]+\s*'''")
 TITLE_SUFFIX = re.compile(r'\s*\((?!book\)|poem\))[^)]*\)$')
 TEXTS_WITH_DIALOGUE = {
@@ -40,6 +41,52 @@ TEXTS_WITH_DIALOGUE = {
     'Tomb (Dragon Slayer II)',
     'Wish-list',
 }
+SEPARATE_TEXTS = {
+    'Bervirius notes',
+    'Boat schematics',
+    'Book of Light and Day',
+    'Clue scroll (Song of the Elves)',
+    'Commorb v2',
+    'Damp tablet',
+    'Dirty note',
+    'Display (The Red Reef)',
+    'Gooey note',
+    'League accomplishments scroll',
+    'Mahjarrat notes',
+    'Message (Theatre of Blood)',
+    "Old man's message",
+    'Old notes (Dragon Slayer II)',
+    "Rose's note",
+    'Scorched note',
+    'Slimy tablet',
+    'Stone tablet (The Final Dawn)',
+    'Stone tablet (The Garden of Death)',
+    'Stone tablet (Underground Pass)',
+    'Strange book',
+    'Tatty page',
+    'Tomb (Dragon Slayer II)',
+    'Warning note (Fallen From Grace)',
+}
+NOTES_COLLECTED_IN = {'Mount karuulm diary': ('Old notes (Karuulm Slayer Dungeon)', 'Karuulm')}
+DIFFERENT_PER_PLAYER = {
+    'Alliance log',
+    'Barbarian skills',
+    'Burnt diary',
+    'Demonic tome',
+    'Fossil island note book',
+    'Jumbled script',
+    "Kharedst's memoirs",
+    'Mahjarrat notes',
+    "Melzar's notes",
+    'My notes',
+    'Notes (2021 Christmas event)',
+    'Sacraments of Ent Folk',
+    'Strange hallowed tome',
+}
+SECTIONS_NOT_IN_GAME = {'Venom-riddled note': {'Decoded'}}
+PLAYER_NAME = '[player name]'
+PLAYER_NAME_BLANK = re.compile(r'\[player name\]', re.I)
+BLANK = re.compile(r'\[(?!player name\])(?:[^\[\]]*/[^\[\]]*|[a-z][^\[\]]*|[^\[\]]{1,3})\]')
 KIND_BY_TITLE = {'Lost bag': 'NOTE', 'Signed portrait': 'NOTE', 'Tarnished locket': 'NOTE'}
 KINDS = [
     ('RECIPE', r'recipes?|cocktails?|brewin'),
@@ -53,7 +100,10 @@ KINDS = [
     ('TABLET', r'tablets?'),
     ('NOTE', r'notes?|scribbles?|writings?|translations?|iou|lists?|chores|rota|pages?|papers?|paragraph'),
 ]
-WIKI_NOTE_HEADING = re.compile(r'^(using|after|when|upon|on completing|inspecting|reading|searching|attempting|first|subsequent)\b', re.I)
+WIKI_NOTE_HEADING = re.compile(r'^(using|after|when|upon|on completing|inspect|inspecting|investigating|reading|searching|attempting|first|subsequent|'
+                               r'in-game text|locket note|read$|text$|left side$|right side$|[ivx]+$|\d+$)\b', re.I)
+VERSION_HEADING = re.compile(r'^(if|before|after|prior to|during|inspecting (?:before|right after|with)|incomplete|complete)\b', re.I)
+VERSION_LABEL = re.compile(r"^'''((?:if|before|after|prior to|during)\b.*):'''\s*(?:<br\s*/?>)?\s*$", re.I | re.M)
 
 
 def replace_until_stable(pattern, replacement, text):
@@ -137,6 +187,7 @@ def clean(text):
     text = EXTERNAL_LINK.sub(lambda match: match.group(1) or '', text)
     text = re.sub(r'</?(poem|p|div|center)\b[^>]*>', '\n', text, flags=re.I)
     text = table_text(text)
+    text = re.sub(r'(?<=[A-Za-z,;])[ \t]*<br\s*/?>[ \t]*\n', '\n', text, flags=re.I)
     text = re.sub(r'<br\s*/?>', '\n', text, flags=re.I)
     text = re.sub(r'</?[a-zA-Z][^>]*>', '', text)
     text = text.replace("'''", '').replace("''", '')
@@ -179,6 +230,101 @@ def item_ids(wikitext):
                 if part.isdigit() and int(part) not in ids:
                     ids.append(int(part))
     return ids
+
+
+def item_versions(wikitext):
+    versions = []
+    for infobox in INFOBOX_ITEM.findall(wikitext or ''):
+        versions += VERSION_FIELD.findall(infobox)
+    return versions
+
+
+def sections_of(text):
+    sections = []
+    for line in text.split('\n'):
+        match = HEADING.match(line.strip())
+        if match:
+            sections.append({'level': len(match.group(1)), 'heading': clean(match.group(2)).strip(" '\n"), 'lines': []})
+        elif sections:
+            sections[-1]['lines'].append(line)
+    return sections
+
+
+def has_text(lines):
+    return any(line.strip() and not HEADING.match(line.strip()) for line in clean('\n'.join(lines)).split('\n'))
+
+
+def without_sections(text, dropped_headings):
+    lines = text.split('\n')
+    headings = [(index, HEADING.match(line.strip())) for index, line in enumerate(lines)]
+    headings = [(index, len(match.group(1)), match.group(2)) for index, match in headings if match]
+    dropped = set()
+    for position, (start, level, heading) in enumerate(headings):
+        following = [index for index, next_level, _ in headings[position + 1:] if next_level <= level]
+        end = following[0] if following else len(lines)
+        written = [line for line in lines[start + 1:end] if not HEADING.match(line.strip())]
+        if heading in dropped_headings or not has_text(written):
+            dropped.update(range(start, end))
+    return '\n'.join(line for index, line in enumerate(lines) if index not in dropped)
+
+
+def versions_of(text):
+    text = VERSION_LABEL.sub(lambda match: f'==={match.group(1)}===', text)
+    if not any(VERSION_HEADING.match(section['heading']) for section in sections_of(text)):
+        return []
+    return ['\n'.join(section['lines']) for section in sections_of(text) if has_text(section['lines'])]
+
+
+def section_name(section):
+    label = re.search(r"^'''(.+?)'''\s*$", '\n'.join(section['lines']), re.M)
+    if section['heading'].startswith('Inspecting') and label:
+        return label.group(1)
+    name = TITLE_SUFFIX.sub('', section['heading'])
+    return re.sub(r'^(?:Reading the|Dossier on) ', '', name).replace('interface', 'inscription')
+
+
+def main_sections(sections):
+    highest = min(section['level'] for section in sections)
+    merged = []
+    for section in sections:
+        if section['level'] == highest:
+            merged.append({**section, 'lines': list(section['lines'])})
+        else:
+            equals_signs = '=' * section['level']
+            merged[-1]['lines'] += [f"{equals_signs}{section['heading']}{equals_signs}", *section['lines']]
+    return merged
+
+
+def separate_texts(title, text, item_page):
+    ids = item_ids(item_page)
+    versions = item_versions(item_page)
+    sections = sections_of(text)
+    written = [section for section in sections if ''.join(section['lines']).strip()]
+    if len(ids) > 1 and len(written) != len(ids):
+        written = main_sections(sections)
+    one_item_each = len(ids) == len(versions) == len(written)
+
+    texts = []
+    for index, section in enumerate(written):
+        name = section_name(section)
+        if one_item_each and not versions[index].isdigit():
+            name = versions[index]
+        texts.append({
+            'title': f"{TITLE_SUFFIX.sub('', title)} ({name})",
+            'text': '\n'.join(section['lines']),
+            'items': [ids[index]] if one_item_each else [],
+        })
+    return texts
+
+
+def collected_notes(text, note_page, place):
+    ids = item_ids(note_page)
+    sections = [section for section in sections_of(text) if has_text(section['lines'])]
+    return [{
+        'title': f'Old notes ({place} {number})',
+        'text': '\n'.join(section['lines']),
+        'items': [ids[number - 1]] if len(ids) == len(sections) else [],
+    } for number, section in enumerate(sections, 1)]
 
 
 def is_readable(title, entry):
@@ -231,19 +377,33 @@ def main():
         if not is_readable(title, entry):
             continue
         text = without_dialogue(entry['text']) if title in TEXTS_WITH_DIALOGUE else entry['text']
-        pages = pages_of(clean(text))
-        if sum(len(page) for page in pages) < MINIMUM_CHARACTERS:
-            continue
-        book = {
-            'title': title,
-            'kind': kind_of(title, entry, item_pages.get(title)),
-            'url': WIKI_PAGE + urllib.parse.quote(name.replace(' ', '_'), safe=':/()\',!'),
-            'pages': pages,
-        }
-        ids = item_ids(item_pages.get(title))
-        if ids:
-            book['items'] = ids
-        books.append(book)
+        item_page = item_pages.get(title)
+        different_per_player = title in DIFFERENT_PER_PLAYER or BLANK.search(clean(text)) is not None
+        versions = [] if different_per_player else versions_of(text)
+        written = without_sections(text, SECTIONS_NOT_IN_GAME.get(title, set()))
+        texts = [{'title': title, 'text': written, 'items': item_ids(item_page)}]
+        if title in SEPARATE_TEXTS:
+            texts = separate_texts(title, text, item_page)
+        elif title in NOTES_COLLECTED_IN:
+            note_title, place = NOTES_COLLECTED_IN[title]
+            texts += collected_notes(text, item_pages.get(note_title), place)
+        elif len(versions) > 1:
+            texts = [{'title': title, 'text': version, 'items': []} for version in versions]
+        for part in texts:
+            pages = [PLAYER_NAME_BLANK.sub(PLAYER_NAME, page) for page in pages_of(clean(part['text']))]
+            if sum(len(page) for page in pages) < MINIMUM_CHARACTERS:
+                continue
+            book = {
+                'title': part['title'],
+                'kind': kind_of(part['title'], entry, item_page),
+                'url': WIKI_PAGE + urllib.parse.quote(name.replace(' ', '_'), safe=':/()\',!'),
+                'pages': pages,
+            }
+            if different_per_player:
+                book['differentPerPlayer'] = True
+            elif part['items'] and not any(PLAYER_NAME in page for page in pages):
+                book['items'] = part['items']
+            books.append(book)
 
     header = {
         'version': 1,

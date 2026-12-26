@@ -18,6 +18,10 @@ The texts are written by Jagex and transcribed by the wiki's editors. Old School
 
 `kind` is one of BOOK, JOURNAL, LETTER, NOTE, SCROLL, RECIPE, POEM, DOCUMENT, TABLET or SIGN (signs, plaques, statues and displays), worked out from the title and the item's description on the wiki.
 
+`differentPerPlayer` marks texts that aren't the same for everyone. The plugin reads those from the screen.
+
+When the game has several versions of a text, its title is there once for each version.
+
 The wiki does not record where the game's pages break, so a page is a group of paragraphs of up to about 600 characters, or a section where the transcript marks one.
 
 ## Updating

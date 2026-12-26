@@ -8,6 +8,7 @@ import urllib.request
 API = 'https://oldschool.runescape.wiki/api.php'
 USER_AGENT = 'book-transcript-fetcher/1.0'
 CATEGORIES = ['Category:Item transcript', 'Category:Scenery transcript']
+ITEMS_WITHOUT_TRANSCRIPT = ['Old notes (Karuulm Slayer Dungeon)']
 BATCH_SIZE = 50
 PAUSE_SECONDS = 1
 
@@ -110,7 +111,7 @@ def main():
                 titles.append(title)
     pages = fetch_pages(titles)
     item_names = [title.split(':', 1)[1] for title, page in pages.items() if 'Item transcript' in page['categories']]
-    items = fetch_item_pages(item_names)
+    items = fetch_item_pages(item_names + ITEMS_WITHOUT_TRANSCRIPT)
     os.makedirs(directory, exist_ok=True)
     write(os.path.join(directory, 'transcripts.json'), pages)
     write(os.path.join(directory, 'items.json'), items)
